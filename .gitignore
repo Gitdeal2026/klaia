@@ -1,0 +1,36 @@
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+
+# Pruebas y herramientas
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Flask
+instance/
+*.log
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store
+.claude/settings.local.json
+
+# Informes descargados desde Klaia
+klaia-informe-*.md

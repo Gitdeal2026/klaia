@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    // Antes de pintar la página, para evitar un destello del otro modo.
+    const temaSistema = matchMedia("(prefers-color-scheme: dark)");
+    function temaGuardado() {
+      try { return localStorage.getItem("klaia-tema"); } catch { return null; }
+    }
+    function aplicarTema(elegido) {
+      const tema = elegido ?? temaGuardado() ?? (temaSistema.matches ? "dark" : "light");
+      document.documentElement.dataset.theme = tema;
+      document.documentElement.style.colorScheme = tema;
+    }
+    aplicarTema();
+  </script>
+  <title>Klaia · Análisis inteligente de textos</title>
+  <meta name="description" content="Resumen, entidades clave, tono y acciones de cualquier texto.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230f766e'/><path d='M11 8v16M21 8l-9 8 9 8' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style type="text/tailwindcss">
+    @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+    @theme { --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif; }
+    @layer base {
+      button:not(:disabled), label[for="archivo"] { cursor: pointer; }
+      :focus-visible { outline: 2px solid var(--color-teal-600); outline-offset: 2px; }
+    }
+    @layer components {
+      .tarjeta { @apply rounded-2xl border border-stone-200 bg-white p-6 shadow-sm dark:border-stone-800 dark:bg-stone-900; }
+      .titulo { @apply mb-4 text-base font-semibold; }
+      .suave { @apply text-sm text-stone-600 dark:text-stone-400; }
+      .secundario { @apply rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium hover:bg-stone-100 dark:border-stone-700 dark:hover:bg-stone-800; }
+      .hueso { @apply h-4 animate-pulse rounded bg-stone-200 motion-reduce:animate-none dark:bg-stone-800; }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-stone-50 font-sans text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100">
+  <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-6 lg:px-8">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <h1 class="text-2xl font-bold tracking-tight text-teal-800 dark:text-teal-300">Klaia</h1>
+      <p class="suave">Entiende cualquier texto en segundos.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-3">
+    {% if modo_demo %}
+    <p class="rounded-full bg-amber-100 px-3 py-1 text-sm font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200">Modo demo, sin IA</p>
+    {% endif %}
+      <button type="button" id="tema" role="switch" aria-checked="false" class="flex items-center gap-2 rounded-full py-1 text-sm font-medium">
+        Modo oscuro
+        <span aria-hidden="true" class="flex h-6 w-11 items-center rounded-full bg-stone-500 p-0.5 dark:bg-teal-600">
+          <span class="size-5 rounded-full bg-white transition-transform motion-reduce:transition-none dark:translate-x-5"></span>
+        </span>
+      </button>
+    </div>
+  </header>
+
+  <main class="mx-auto grid max-w-7xl items-start gap-6 px-5 pb-16 lg:grid-cols-2 lg:px-8">
+    <form id="formulario" class="tarjeta lg:sticky lg:top-6">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <label for="texto" class="font-semibold">Tu texto</label>
+        <div class="flex gap-2">
+          <button type="button" id="ejemplo" class="secundario">Usar ejemplo</button>
+          <button type="button" id="abrir" class="secundario">Cargar archivo</button>
+          <input type="file" id="archivo" accept=".txt,.md" class="hidden" aria-label="Archivo de texto">
+        </div>
+      </div>
+
+      <textarea id="texto" aria-describedby="ayuda contador"
+        class="block h-[46vh] min-h-75 w-full resize-y rounded-xl border border-stone-300 bg-stone-50 p-4 leading-relaxed placeholder:text-stone-500 dark:border-stone-700 dark:bg-stone-950 dark:placeholder:text-stone-400"
+        placeholder="Pega aquí un correo, contrato, artículo o informe…"></textarea>
+
+      <div class="mt-2 flex justify-between gap-4 text-sm text-stone-600 dark:text-stone-400">
+        <p id="ayuda">También puedes arrastrar un .txt o .md.</p>
+        <p id="contador" class="shrink-0 tabular-nums"></p>
+      </div>
+      <p id="aviso" role="alert" class="mt-2 text-sm font-medium text-red-700 empty:hidden dark:text-red-400"></p>
+
+      <div class="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div class="flex-1">
+          <label for="tipo" class="mb-1.5 block text-sm font-medium">Tipo de análisis</label>
+          <select id="tipo" class="h-12 w-full rounded-xl border border-stone-300 bg-white px-3 dark:border-stone-700 dark:bg-stone-950">
+            <option value="completo">Completo</option>
+            <option value="resumen">Solo resumen</option>
+            <option value="entidades">Solo entidades</option>
+            <option value="tono">Solo tono</option>
+            <option value="acciones">Solo acciones</option>
+          </select>
+        </div>
+        <button id="analizar" disabled
+          class="h-12 rounded-xl bg-teal-700 px-8 font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500 dark:disabled:bg-stone-800 dark:disabled:text-stone-400">Analizar</button>
+      </div>
+    </form>
+
+    <section aria-label="Resultados">
+      <p id="estado" role="status" class="sr-only"></p>
+      <div id="informe" hidden class="mb-4">
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="copiar" class="secundario">Copiar informe</button>
+          <button type="button" id="descargar" class="secundario">Descargar como Markdown</button>
+        </div>
+        <p id="informe-aviso" role="status" class="suave mt-2 empty:hidden"></p>
+      </div>
+      <div id="resultados" class="grid gap-4">
+        <div class="rounded-2xl border border-dashed border-stone-300 px-6 py-20 text-center dark:border-stone-700">
+          <p class="font-semibold">Aquí verás el análisis</p>
+          <p class="suave mx-auto mt-2 max-w-sm">Resumen, entidades clave, tono y acciones, cada uno en su tarjeta.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const MAX = {{ max_caracteres }};
+    const $ = (id) => document.getElementById(id);
+    const numero = new Intl.NumberFormat("es", { useGrouping: "always" });
+    let ocupado = false;
+    let resultado = null;
+
+    const EJEMPLO = `Estimado equipo:
+
+El pasado 12 de marzo de 2026, Laura Fernández, directora de operaciones de Norte Digital S.A., se reunió con Martín Suárez, del Banco Cordillera, para revisar el contrato de servicios de la nueva plataforma de pagos.
+
+Durante la reunión se confirmó que la plataforma estará disponible el 30 de abril de 2026. El Banco Cordillera solicitó dos cambios en el contrato: ampliar el soporte técnico a las 24 horas y reducir el plazo de respuesta ante incidencias.
+
+Es urgente cerrar estos puntos. Laura Fernández debe enviar la versión final del contrato antes del 20 de marzo de 2026. El equipo legal debe revisar la cláusula de confidencialidad. Por favor, confirmen su asistencia a la próxima reunión del viernes.
+
+Atentamente,
+Dirección de Proyectos`;
+
+    const TONOS = {
+      urgente: "bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-200",
+      "crítico": "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
+      formal: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
+      "técnico": "bg-cyan-100 text-cyan-900 dark:bg-cyan-950 dark:text-cyan-200",
+      persuasivo: "bg-fuchsia-100 text-fuchsia-900 dark:bg-fuchsia-950 dark:text-fuchsia-200",
+      informal: "bg-lime-100 text-lime-900 dark:bg-lime-950 dark:text-lime-200",
+      amistoso: "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200",
+    };
+    const TONO_BASE = "bg-stone-200 text-stone-800 dark:bg-stone-800 dark:text-stone-200";
+
+    // El contenido siempre se inserta como texto, nunca como HTML.
+    function crear(etiqueta, clases = "", ...hijos) {
+      const nodo = document.createElement(etiqueta);
+      nodo.className = clases;
+      nodo.append(...hijos);
+      return nodo;
+    }
+
+    const tarjeta = (titulo, ...hijos) =>
+      crear("article", "tarjeta wrap-anywhere", crear("h2", "titulo", titulo), ...hijos);
+
+    function tarjetaResumen(vinetas) {
+      if (!vinetas.length) return tarjeta("Resumen", crear("p", "suave", "No hay suficiente texto para resumir."));
+      return tarjeta("Resumen", crear("ul", "list-disc space-y-3 pl-5 leading-relaxed marker:text-teal-600",
+        ...vinetas.map((v) => crear("li", "pl-1", v))));
+    }
+
+    function tarjetaEntidades(entidades) {
+      const grupos = [
+        ["personas", "Personas", "No se encontraron personas"],
+        ["organizaciones", "Organizaciones", "No se encontraron organizaciones"],
+        ["fechas", "Fechas", "No se encontraron fechas"],
+        ["conceptos", "Conceptos clave", "No se encontraron conceptos"],
+      ];
+      return tarjeta("Entidades clave", crear("div", "grid gap-5 sm:grid-cols-2",
+        ...grupos.map(([clave, nombre, vacio]) => crear("div", "",
+          crear("h3", "mb-2 text-sm font-medium text-stone-600 dark:text-stone-400", nombre),
+          entidades[clave].length
+            ? crear("ul", "flex flex-wrap gap-2", ...entidades[clave].map((e) =>
+                crear("li", "rounded-lg bg-teal-50 px-2.5 py-1 text-sm text-teal-950 dark:bg-teal-950 dark:text-teal-100", e)))
+            : crear("p", "suave", vacio)))));
+    }
+
+    function tarjetaTono({ etiqueta, explicacion }) {
+      return tarjeta("Tono",
+        crear("p", `inline-block rounded-full px-3 py-1 text-sm font-semibold first-letter:uppercase ${TONOS[etiqueta] ?? TONO_BASE}`, etiqueta),
+        crear("p", "mt-3 leading-relaxed", explicacion));
+    }
+
+    function tarjetaAcciones(acciones) {
+      if (!acciones.length) return tarjeta("Acciones sugeridas", crear("p", "suave", "No se encontraron acciones pendientes."));
+      return tarjeta("Acciones sugeridas", crear("ul", "space-y-3", ...acciones.map((accion) => {
+        const casilla = crear("input", "peer mt-1 size-4 shrink-0 accent-teal-700");
+        casilla.type = "checkbox";
+        return crear("li", "", crear("label", "flex gap-3 leading-relaxed", casilla,
+          crear("span", "peer-checked:text-stone-500 peer-checked:line-through dark:peer-checked:text-stone-400", accion)));
+      })));
+    }
+
+    function crearInforme(r) {
+      // Una línea por dato y sin HTML activo al abrir el archivo.
+      const limpio = (t) => t.replace(/\s+/g, " ").trim().replace(/</g, "\\<");
+      const lista = (items, vacio, marca = () => "-") =>
+        items.length ? items.map((t, i) => `${marca(i)} ${limpio(t)}`).join("\n") : `_${vacio}_`;
+
+      const fecha = new Date().toLocaleDateString("es", { dateStyle: "long" });
+      const partes = ["# Informe de Klaia", `Fecha: ${fecha}`];
+      if (r.modo === "demo") partes.push("> Resultado de demostración: se obtuvo con reglas simples, sin IA, y puede tener errores.");
+      if (r.resumen) partes.push("## Resumen", lista(r.resumen, "No hay suficiente texto para resumir."));
+      if (r.entidades) {
+        partes.push("## Entidades clave",
+          "### Personas", lista(r.entidades.personas, "No se encontraron personas."),
+          "### Organizaciones", lista(r.entidades.organizaciones, "No se encontraron organizaciones."),
+          "### Fechas", lista(r.entidades.fechas, "No se encontraron fechas."),
+          "### Conceptos clave", lista(r.entidades.conceptos, "No se encontraron conceptos."));
+      }
+      if (r.tono) {
+        const etiqueta = r.tono.etiqueta[0].toUpperCase() + r.tono.etiqueta.slice(1);
+        partes.push("## Tono", `**${etiqueta}.** ${limpio(r.tono.explicacion)}`);
+      }
+      if (r.acciones) {
+        // Conserva las casillas que el usuario haya marcado.
+        const casillas = $("resultados").querySelectorAll("input[type=checkbox]");
+        partes.push("## Acciones sugeridas", lista(r.acciones, "No se encontraron acciones pendientes.",
+          (i) => casillas[i]?.checked ? "- [x]" : "- [ ]"));
+      }
+      return partes.join("\n\n") + "\n";
+    }
+
+    function fijarResultado(r) {
+      resultado = r;
+      $("informe").hidden = !r;
+      $("informe-aviso").textContent = "";
+    }
+
+    function mostrarCarga(tipo) {
+      fijarResultado(null);
+      const todas = { resumen: "Resumen", entidades: "Entidades clave", tono: "Tono", acciones: "Acciones sugeridas" };
+      const claves = tipo === "completo" ? Object.keys(todas) : [tipo];
+      $("resultados").replaceChildren(...claves.map((c) => tarjeta(todas[c],
+        crear("div", "space-y-3", crear("div", "hueso"), crear("div", "hueso w-5/6"), crear("div", "hueso w-2/3")))));
+    }
+
+    function mostrarResultado(r) {
+      const tarjetas = [];
+      if (r.modo === "demo") tarjetas.push(crear("p",
+        "rounded-2xl bg-amber-100 px-5 py-4 text-sm leading-relaxed text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+        "Resultado de demostración: se obtuvo con reglas simples y puede tener errores. Configura una API key para analizar con IA."));
+      if (r.resumen) tarjetas.push(tarjetaResumen(r.resumen));
+      if (r.entidades) tarjetas.push(tarjetaEntidades(r.entidades));
+      if (r.tono) tarjetas.push(tarjetaTono(r.tono));
+      if (r.acciones) tarjetas.push(tarjetaAcciones(r.acciones));
+      $("resultados").replaceChildren(...tarjetas);
+      fijarResultado(r);
+    }
+
+    function mostrarError(mensaje) {
+      const caja = crear("div", "rounded-2xl border border-red-300 bg-red-50 p-6 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100",
+        crear("h2", "font-semibold", "No se pudo analizar el texto"), crear("p", "mt-1", mensaje));
+      caja.setAttribute("role", "alert");
+      $("resultados").replaceChildren(caja);
+    }
+
+    function actualizar() {
+      const largo = $("texto").value.length;
+      const excede = largo > MAX;
+      $("contador").textContent = `${numero.format(largo)} / ${numero.format(MAX)}`;
+      $("aviso").textContent = excede ? `El texto supera el límite por ${numero.format(largo - MAX)}. Acórtalo para analizarlo.` : "";
+      $("analizar").disabled = ocupado || excede || !$("texto").value.trim();
+      $("analizar").textContent = ocupado ? "Analizando…" : "Analizar";
+    }
+
+    function ponerTexto(texto) {
+      $("texto").value = texto;
+      $("texto").scrollTop = 0;
+      actualizar();
+    }
+
+    async function cargar(archivo) {
+      if (!archivo) return;
+      if (!/\.(txt|md)$/i.test(archivo.name)) {
+        $("aviso").textContent = "Solo se admiten archivos .txt y .md.";
+        return;
+      }
+      if (archivo.size > 1024 * 1024) {
+        $("aviso").textContent = "El archivo es demasiado grande. El máximo es 1 MB.";
+        return;
+      }
+      try {
+        ponerTexto(await archivo.text());
+      } catch {
+        $("aviso").textContent = "No se pudo leer el archivo.";
+      }
+    }
+
+    $("copiar").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(crearInforme(resultado));
+        $("informe-aviso").textContent = "Informe copiado.";
+      } catch {
+        $("informe-aviso").textContent = "No se pudo copiar. Descarga el informe como Markdown.";
+      }
+    });
+
+    $("descargar").addEventListener("click", () => {
+      const hoy = new Date();
+      const fecha = [hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+      const url = URL.createObjectURL(new Blob([crearInforme(resultado)], { type: "text/markdown;charset=utf-8" }));
+      const enlace = crear("a");
+      enlace.href = url;
+      enlace.download = `klaia-informe-${fecha}.md`;
+      enlace.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      $("informe-aviso").textContent = "Descarga iniciada.";
+    });
+
+    const pintarTema = (elegido) => {
+      aplicarTema(elegido);
+      $("tema").setAttribute("aria-checked", document.documentElement.dataset.theme === "dark");
+    };
+    $("tema").addEventListener("click", () => {
+      const nuevo = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      try { localStorage.setItem("klaia-tema", nuevo); } catch { /* sin almacenamiento, no se recuerda */ }
+      pintarTema(nuevo);
+    });
+    temaSistema.addEventListener("change", () => pintarTema());
+    pintarTema();
+
+    $("texto").addEventListener("input", actualizar);
+    $("ejemplo").addEventListener("click", () => ponerTexto(EJEMPLO));
+    $("abrir").addEventListener("click", () => $("archivo").click());
+    $("archivo").addEventListener("change", (e) => { cargar(e.target.files[0]); e.target.value = ""; });
+
+    // Sin esto, soltar el archivo fuera del cuadro haría que el navegador lo abriera.
+    for (const evento of ["dragover", "drop"]) {
+      document.addEventListener(evento, (e) => {
+        if (!e.dataTransfer?.types.includes("Files")) return;
+        e.preventDefault();
+        if (evento === "drop") cargar(e.dataTransfer.files[0]);
+      });
+    }
+
+    $("formulario").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (ocupado) return;
+      const tipo = $("tipo").value;
+      ocupado = true;
+      actualizar();
+      mostrarCarga(tipo);
+      $("estado").textContent = "Analizando el texto.";
+      if (matchMedia("(max-width: 1023px)").matches) $("resultados").scrollIntoView({ block: "start" });
+
+      try {
+        const respuesta = await fetch("/api/analizar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ texto: $("texto").value, tipo }),
+        });
+        const datos = await respuesta.json().catch(() => null);
+        if (!respuesta.ok || !datos) {
+          mostrarError(datos?.error ?? "El servidor no respondió correctamente. Inténtalo de nuevo.");
+          $("estado").textContent = "";
+        } else {
+          mostrarResultado(datos);
+          $("estado").textContent = "Análisis listo.";
+        }
+      } catch {
+        mostrarError("No se pudo conectar con el servidor. Comprueba que esté en marcha.");
+        $("estado").textContent = "";
+      } finally {
+        ocupado = false;
+        actualizar();
+      }
+    });
+
+    actualizar();
+  </script>
+</body>
+</html>
